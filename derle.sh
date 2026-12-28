@@ -7,9 +7,14 @@ ditto -x -k "$1" "$IS" 2>/dev/null || unzip -qo "$1" -d "$IS"
 [ -f "$IS/zipa.json" ] || { D=$(dirname "$(find "$IS" -maxdepth 2 -name zipa.json | head -1)"); mv "$D"/* "$IS"/; }
 T="$IS/zipa.json"; al() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$T" "$1"; }
 KOK="$IS/kaynak/$(al kok)"; TUR="$(al tur)"; HEDEF="$(al hedef)"; cd "$KOK"
-find . -name '*.sh' -exec chmod +x {} +
+find "$IS/kaynak" -name '*.sh' -exec chmod +x {} +
+ZIPA_SURUM="$(al secilenSurum)"; [ -n "$ZIPA_SURUM" ] || ZIPA_SURUM="$(al surum)"; ZIPA_KIMLIK="$(al secilenKimlik)"; [ -n "$ZIPA_KIMLIK" ] || ZIPA_KIMLIK="$(al kimlik)"
+export ZIPA_SURUM ZIPA_KIMLIK ZIPA_PROJE="$KOK"
+# Projenin kendi hazırlık adımı: zipa-once.sh derlemeden önce, zipa-sonra.sh ($APP ile) derlemeden sonra çalışır
+adim() { local F; F=$(find "$IS/kaynak" -maxdepth 4 -name "$1" -not -path '*/node_modules/*' | head -1); [ -n "$F" ] || return 0; echo "== $1"; (cd "$(dirname "$F")" && bash "./$1") || { echo "HATA: $1 yarıda kaldı"; exit 1; }; }
 XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true); [ -z "$XC" ] || export DEVELOPER_DIR="$XC/Contents/Developer"
 xcodebuild -version
+adim zipa-once.sh
 xg() { curl -fsSL --retry 5 -o "$IS/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip; unzip -qo "$IS/xg.zip" -d "$IS/xg"; "$IS/xg/xcodegen/bin/xcodegen" generate "$@"; }
 case "$TUR" in
   XcodeGen) xg --spec "$(ls project.yml project.yaml 2>/dev/null | head -1)"; PROJE=$(ls -dt *.xcodeproj | head -1) ;;
@@ -28,6 +33,7 @@ xcodebuild "${NE[@]}" -scheme "$SEMA" -configuration Release -sdk iphoneos -dest
   -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO ${EK[@]+"${EK[@]}"} build
 APP=$(ls -d "$IS/dd/Build/Products/Release-iphoneos/"*.app | grep -v 'Runner.app' | head -1)
 xcodebuild -project "$PROJE" -alltargets -configuration Release -sdk iphoneos -showBuildSettings -json > "$IS/ayar.json" 2>/dev/null || echo '[]' > "$IS/ayar.json"
+export APP; adim zipa-sonra.sh
 P="$CIKTI/paket"; mkdir -p "$P/Payload"; cp -RL "$APP" "$P/Payload/"; A="$P/Payload/$(basename "$APP")"
 python3 -I "$BURASI/topla.py" izin "$T" "$IS/ayar.json" "$A" "$P/izinler.json" "$IS/yetki"
 # Geçici imza, telefondaki asıl imzaya yer açar ve SideStore'un izinleri görmesini sağlar. İçteki parçalar önce.

@@ -1,0 +1,21 @@
+name: Alışveriş denemesi
+on: { push: { branches: [dene] } }
+permissions: { contents: write }
+jobs:
+  dene:
+    runs-on: ubuntu-latest
+    env: { GH_TOKEN: "${{ github.token }}", R: "repos/${{ github.repository }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -e; exec > d.log 2>&1; trap 'python3 -c "print(\"::notice::\"+open(\"d.log\").read()[-9000:].replace(\"%\",\"%25\").replace(chr(10),\"%0A\"))" > /proc/$PPID/fd/1 || true' EXIT
+          export ZIPA_ANAHTAR=$(openssl rand -base64 32)
+          IS=$(gh api $R/releases -f tag_name=deneme-a -F draft=true -f body=bekliyor --jq .id); export IS
+          head -c 3000000 /dev/urandom > p; node kasa.js kilitle p pk
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary @pk "https://uploads.github.com/$R/releases/$IS/assets?name=proje" > /dev/null
+          node kasa.js al p2; cmp p p2 && echo "proje alındı"; gh api $R/releases/$IS --jq .body
+          mkdir c; echo 'x.swift:3:1: error: olmadı' > g; node kasa.js ver c g; echo sonuc > c/sonuc.zip; node kasa.js ver c g; gh api $R/releases/$IS --jq '.assets[].name'
+          for A in hata sonuc; do gh api -H 'Accept: application/octet-stream' "$(gh api $R/releases/$IS --jq ".assets[]|select(.name==\"$A\").url")" > x; node kasa.js ac x y; cat y; done
+          gh api -X DELETE $R/releases/$IS
+          D=$(gh api $R/releases -f tag_name=deneme-b -F draft=true -f body=bekliyor --jq .id); echo "{\"event_type\":\"derle\",\"client_payload\":{\"id\":\"$D\"}}" | gh api $R/dispatches --input -
+          for i in $(seq 1 60); do sleep 10; B=$(gh api $R/releases/$D --jq .body); case $B in bekliyor|derleniyor) ;; *) break;; esac; done; sleep 40; echo "gerçek iş: $(gh api $R/releases/$D --jq .body)"; gh api -X DELETE $R/releases/$D

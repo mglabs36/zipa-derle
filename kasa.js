@@ -33,7 +33,11 @@ const yukle = (ad, v) => istek(`https://uploads.github.com/repos/${E.GITHUB_REPO
   if (is === 'ver') {
     const s = `${a[0]}/sonuc.zip`;
     if (fs.existsSync(s)) await yukle('sonuc', kilitle(fs.readFileSync(s)));
-    else await yukle('hata', kilitle(Buffer.from(hatalar(fs.readFileSync(a[1], 'utf8')))));
+    else { // günlüğün tamamı önce gider; telefon 'hata'yı görünce ikisini birden alır
+      const g = fs.readFileSync(a[1], 'utf8'), ust = 6e6;
+      await yukle('gunluk', kilitle(Buffer.from(g.length > ust ? g.slice(0, 1e6) + '\n\n[… ortası çıkarıldı …]\n\n' + g.slice(-5e6) : g))).catch(() => {});
+      await yukle('hata', kilitle(Buffer.from(hatalar(g))));
+    }
   }
 })().catch((e) => { console.log('::error::' + e.message); process.exitCode = 1; });
 // Uzun Xcode günlüğünden yalnızca işe yarayan satırlar

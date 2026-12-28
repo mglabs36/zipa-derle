@@ -1,0 +1,35 @@
+name: Derle
+run-name: Derleme
+# Zipa'nın gönderdiği kilitli projeyi Xcode ile derler. Proje, sonuç ve hata metni kilitli taslak sürümde durur; günlükte kod görünmez.
+on:
+  repository_dispatch:
+    types: [derle]
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    env: { IS: "${{ github.event.client_payload.id }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Projeyi al ve kilidini aç
+        env: { GH_TOKEN: "${{ github.token }}", ZIPA_ANAHTAR: "${{ secrets.ZIPA_ANAHTAR }}" }
+        run: node kasa.js al "$RUNNER_TEMP/proje.zip"
+      # Projenin kendi betikleri bu adımda çalışır; anahtar ve jeton burada yoktur
+      - name: Derle
+        run: bash derle.sh "$RUNNER_TEMP/proje.zip" "$RUNNER_TEMP/cikti" > "$RUNNER_TEMP/gunluk.txt" 2>&1 || true
+      - name: Sonucu kilitle ve bırak
+        env: { GH_TOKEN: "${{ github.token }}", ZIPA_ANAHTAR: "${{ secrets.ZIPA_ANAHTAR }}" }
+        run: node kasa.js ver "$RUNNER_TEMP/cikti" "$RUNNER_TEMP/gunluk.txt"
+  # Mac bulunamaz ya da süre dolarsa Zipa boşuna beklemesin
+  haber:
+    needs: mac
+    if: always() && needs.mac.result != 'success'
+    runs-on: ubuntu-latest
+    env: { IS: "${{ github.event.client_payload.id }}", GH_TOKEN: "${{ github.token }}", SONUC: "${{ needs.mac.result }}" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: node kasa.js haber "$SONUC"

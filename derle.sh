@@ -20,8 +20,12 @@ NE=(-project "$PROJE")
 if [ -f Podfile ]; then pod install; W=$(ls -d *.xcworkspace | head -1); [ -z "$W" ] || NE=(-workspace "$W"); fi
 xcodebuild "${NE[@]}" -list -json > "$IS/liste.json"
 SEMA=$(python3 -I "$BURASI/topla.py" sema "$IS/liste.json" "$HEDEF")
+# "Güncelleme var" bildirimi: istenmişse uygulamaya bağlanır
+EK=(); if [ "$(al guncelleme)" != kapali ]; then
+  xcrun -sdk iphoneos clang -target arm64-apple-ios15.0 -fobjc-arc -fno-modules -Os -c "$BURASI/guncelleme.m" -o "$IS/guncelleme.o" && EK=("OTHER_LDFLAGS=\$(inherited) $IS/guncelleme.o -framework UIKit -framework Foundation")
+fi
 xcodebuild "${NE[@]}" -scheme "$SEMA" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$IS/dd" \
-  -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO build
+  -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO ${EK[@]+"${EK[@]}"} build
 APP=$(ls -d "$IS/dd/Build/Products/Release-iphoneos/"*.app | grep -v 'Runner.app' | head -1)
 xcodebuild -project "$PROJE" -alltargets -configuration Release -sdk iphoneos -showBuildSettings -json > "$IS/ayar.json" 2>/dev/null || echo '[]' > "$IS/ayar.json"
 P="$CIKTI/paket"; mkdir -p "$P/Payload"; cp -RL "$APP" "$P/Payload/"; A="$P/Payload/$(basename "$APP")"

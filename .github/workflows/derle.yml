@@ -1,35 +1,81 @@
 name: Derle
 run-name: Derleme
 # Zipa'nın gönderdiği kilitli projeyi Xcode ile derler. Proje, sonuç ve hata metni kilitli taslak sürümde durur; günlükte kod görünmez.
+# Projenin betikleri yalnızca "mac" işinde çalışır. ZIPA_ANAHTAR ve yazma izni o işe hiç girmez: proje, Mac'in o derleme için
+# ürettiği tek kullanımlık anahtara çevrilerek gider, sonuç da tek kullanımlık bir anahtarla döner.
 on:
   repository_dispatch:
     types: [derle]
-permissions:
-  contents: write
+permissions: {}
+env: { IS: "${{ github.event.client_payload.id }}" }
 jobs:
-  mac:
-    runs-on: macos-26-intel
-    timeout-minutes: 60
-    env: { IS: "${{ github.event.client_payload.id }}" }
+  kapi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions: { contents: write, actions: read }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - name: Projeyi al ve kilidini aç
         env: { GH_TOKEN: "${{ github.token }}", ZIPA_ANAHTAR: "${{ secrets.ZIPA_ANAHTAR }}" }
         run: node kasa.js al "$RUNNER_TEMP/proje.zip"
-      # Projenin kendi betikleri bu adımda çalışır; anahtar ve jeton burada yoktur
+      - name: Mac'i bekle
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: node kasa.js bekle "acik-$GITHUB_RUN_ATTEMPT" mac
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with: { name: "acik-${{ github.run_attempt }}", path: "${{ runner.temp }}/acik" }
+      - name: Projeyi Mac'in anahtarına çevir
+        env: { GH_TOKEN: "${{ github.token }}", ZIPA_ANAHTAR: "${{ secrets.ZIPA_ANAHTAR }}" }
+        run: node kasa.js devret "$RUNNER_TEMP/proje.zip" "$RUNNER_TEMP/acik/acik.pem" "$RUNNER_TEMP/proje.kilitli"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "proje-${{ github.run_attempt }}", path: "${{ runner.temp }}/proje.kilitli", retention-days: 1, compression-level: 0 }
+  mac:
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Tek kullanımlık anahtar üret
+        run: node kasa.js uret "$RUNNER_TEMP/ozel.pem" "$RUNNER_TEMP/acik.pem"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "acik-${{ github.run_attempt }}", path: "${{ runner.temp }}/acik.pem", retention-days: 1 }
+      - name: Projeyi bekle
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: node kasa.js bekle "proje-$GITHUB_RUN_ATTEMPT" kapi
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with: { name: "proje-${{ github.run_attempt }}", path: "${{ runner.temp }}/gelen" }
+      - name: Projeyi aç
+        run: node kasa.js teslim "$RUNNER_TEMP/gelen/proje.kilitli" "$RUNNER_TEMP/ozel.pem" "$RUNNER_TEMP/proje.zip" "$RUNNER_TEMP/donus"
+      # Projenin kendi betikleri bu adımda çalışır; bundan sonra bu makinedeki hiçbir şeye güvenilmez
       - name: Derle
         run: bash derle.sh "$RUNNER_TEMP/proje.zip" "$RUNNER_TEMP/cikti" > "$RUNNER_TEMP/gunluk.txt" 2>&1 || true
-      - name: Sonucu kilitle ve bırak
+      - name: Sonucu kilitle
+        run: node kasa.js topla "$RUNNER_TEMP/cikti" "$RUNNER_TEMP/gunluk.txt" "$RUNNER_TEMP/donus" "$RUNNER_TEMP/sonuc.kilitli"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "sonuc-${{ github.run_attempt }}", path: "${{ runner.temp }}/sonuc.kilitli", retention-days: 1, compression-level: 0 }
+  # Mac'ten gelen yalnızca veri olarak ele alınır, içinden hiçbir şey çalıştırılmaz
+  teslim:
+    needs: mac
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with: { name: "sonuc-${{ github.run_attempt }}", path: "${{ runner.temp }}/gelen" }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Sonucu asıl anahtarla kilitle ve bırak
         env: { GH_TOKEN: "${{ github.token }}", ZIPA_ANAHTAR: "${{ secrets.ZIPA_ANAHTAR }}" }
-        run: node kasa.js ver "$RUNNER_TEMP/cikti" "$RUNNER_TEMP/gunluk.txt"
+        run: node kasa.js ver "$RUNNER_TEMP/gelen/sonuc.kilitli"
   # Mac bulunamaz ya da süre dolarsa Zipa boşuna beklemesin
   haber:
-    needs: mac
-    if: always() && needs.mac.result != 'success'
+    needs: [kapi, mac, teslim]
+    if: always() && needs.teslim.result != 'success'
     runs-on: ubuntu-latest
-    env: { IS: "${{ github.event.client_payload.id }}", GH_TOKEN: "${{ github.token }}", SONUC: "${{ needs.mac.result }}" }
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}", SONUC: "${{ needs.mac.result }}" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: node kasa.js haber "$SONUC"

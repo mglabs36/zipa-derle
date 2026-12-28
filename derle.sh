@@ -15,7 +15,9 @@ adim() { local F; F=$(find "$IS/kaynak" -maxdepth 4 -name "$1" -not -path '*/nod
 XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true); [ -z "$XC" ] || export DEVELOPER_DIR="$XC/Contents/Developer"
 xcodebuild -version
 adim zipa-once.sh
-xg() { curl -fsSL --retry 5 -o "$IS/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip; unzip -qo "$IS/xg.zip" -d "$IS/xg"; "$IS/xg/xcodegen/bin/xcodegen" generate "$@"; }
+xg() { curl -fsSL --retry 5 -o "$IS/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+  echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $IS/xg.zip" | shasum -a 256 -c - || { echo "HATA: XcodeGen dosyası beklenenden farklı"; exit 1; }
+  unzip -qo "$IS/xg.zip" -d "$IS/xg"; "$IS/xg/xcodegen/bin/xcodegen" generate "$@"; }
 case "$TUR" in
   XcodeGen) xg --spec "$(ls project.yml project.yaml 2>/dev/null | head -1)"; PROJE=$(ls -dt *.xcodeproj | head -1) ;;
   Xcode) PROJE=$(ls -d *.xcodeproj | grep -v '^Pods' | head -1) ;;

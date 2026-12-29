@@ -54,6 +54,28 @@ def kabuk(tarif, web):
         "info": {"path": "Info.plist", "properties": b}, "settings": {"base": a}}}}, ensure_ascii=False)
 
 
+def godot(tarif, klasor):
+    """Godot'un iOS dışa aktarma ayarını hazırlar, yoksa ekler. Yazdığı: ayarın adı."""
+    t = json.load(open(tarif)); y = Path(klasor) / "export_presets.cfg"; m = y.read_text("utf-8") if y.is_file() else ""
+    b = re.split(r"(?m)^(?=\[preset\.\d+(?:\.options)?\]\s*$)", m); no = next((re.match(r"\[preset\.(\d+)\]", x)[1] for x in b if re.match(r"\[preset\.\d+\]", x) and re.search(r'(?m)^platform="iOS"', x)), None)
+    if no is None:
+        no = str(1 + max([int(x) for x in re.findall(r"(?m)^\[preset\.(\d+)\]", m)] or [-1]))
+        b += [f'\n[preset.{no}]\n\nname="iOS"\nplatform="iOS"\nrunnable=true\ndedicated_server=false\ncustom_features=""\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\nscript_export_mode=2\n\n', f"[preset.{no}.options]\n\n"]
+    ad = next(re.search(r'(?m)^name="(.*)"', x)[1] for x in b if x.lstrip().startswith(f"[preset.{no}]"))
+    kimlik = t.get("secilenKimlik") or t.get("kimlik") or "com.zipa.uygulama"; surum = t.get("secilenSurum") or t.get("surum") or "1.0"
+    def koy(x, k, v, hep=True):
+        eski = re.search(rf"(?m)^{re.escape(k)}=(.*)$", x)
+        if eski:
+            return x[:eski.start()] + f"{k}={v}" + x[eski.end():] if hep or eski[1] in ('""', "") else x
+        return x.rstrip("\n") + f"\n{k}={v}\n\n"
+    for i, x in enumerate(b):
+        if x.lstrip().startswith(f"[preset.{no}.options]"):
+            for k, v in [("bundle_identifier", json.dumps(kimlik)), ("short_version", json.dumps(surum)), ("version", '"1"'), ("export_project_only", "true"), ("delete_old_export_files_unconditionally", "true")]:
+                x = koy(x, "application/" + k, v)
+            b[i] = koy(x, "application/app_store_team_id", '"0000000000"', False)
+    y.write_text("".join(b), "utf-8"); return ad
+
+
 def izin(tarif, ayarlar, app, cikti, yetki):
     t = json.load(open(tarif)); app = Path(app); os.makedirs(yetki, exist_ok=True); sonuc = {}
     bilgi = lambda p: plistlib.load(open(p / "Info.plist", "rb"))
@@ -80,6 +102,6 @@ def izin(tarif, ayarlar, app, cikti, yetki):
 
 
 if __name__ == "__main__":
-    r = {"sema": sema, "yalin": yalin, "kabuk": kabuk, "izin": izin}[sys.argv[1]](*sys.argv[2:])
+    r = {"sema": sema, "yalin": yalin, "kabuk": kabuk, "godot": godot, "izin": izin}[sys.argv[1]](*sys.argv[2:])
     if r:
         print(r)

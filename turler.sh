@@ -48,6 +48,21 @@ P
   mkdir -p "$IS/flsdk"; unzip -qo "$IS/fl.zip" -d "$IS/flsdk"; rm "$IS/fl.zip"; export PATH="$IS/flsdk/flutter/bin:$PATH"
 }
 
+# Projenin istediği Godot sürümü ve onun iOS şablonları. İndirilenler Godot'un kendi özet listesiyle denetlenir.
+godot_al() {
+  local AILE M U DOSYA D="$IS/godot"; mkdir -p "$D"
+  AILE=$(sed -n 's/^config\/features=.*"\(4\.[0-9][0-9]*\)".*/\1/p' project.godot | head -1); [ -n "$AILE" ] || dur "Projede Godot sürümü yazmıyor"
+  # Projenin kendi derleme dosyasında kesin sürüm yazıyorsa o, yoksa o ailenin en yeni kararlı sürümü
+  SURUM=$(grep -rhoE "\b${AILE//./\\.}(\.[0-9]+)?-stable\b" .github/workflows 2>/dev/null | sort -V | tail -1 || true)
+  [ -n "$SURUM" ] || SURUM=$(git ls-remote --tags https://github.com/godotengine/godot "$AILE-stable" "$AILE.*-stable" | sed 's#.*refs/tags/##' | grep -E '^[0-9.]+-stable$' | sort -V | tail -1); [ -n "$SURUM" ] || dur "Godot $AILE bulunamadı"
+  U="https://github.com/godotengine/godot/releases/download/$SURUM"; M=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x86_64)
+  curl -fsSL --retry 5 -o "$D/ozet" "$U/SHA512-SUMS.txt"; DOSYA=$(awk '{print $2}' "$D/ozet" | grep -E "^Godot_v${SURUM}_macos\.($M|universal)\.zip$" | head -1); [ -n "$DOSYA" ] || dur "Bu Mac için Godot $SURUM yok"
+  echo "== Godot $SURUM indiriliyor"
+  for F in "$DOSYA" "Godot_v${SURUM}_export_templates.tpz"; do curl -fsSL --retry 5 -o "$D/$F" "$U/$F"; (cd "$D" && awk -v f="$F" '$2==f' ozet | shasum -a 512 -c - >/dev/null) || dur "Godot dosyası beklenenden farklı"; done
+  unzip -qo "$D/$DOSYA" -d "$D"; GODOT=$(ls "$D"/*.app/Contents/MacOS/Godot | head -1)
+  local T="$HOME/Library/Application Support/Godot/export_templates/${SURUM/-/.}"; mkdir -p "$T"; unzip -qoj "$D/Godot_v${SURUM}_export_templates.tpz" templates/ios.zip templates/version.txt -d "$T"; rm -f "$D"/*.zip "$D"/*.tpz
+}
+
 cevir() {
   local KOKU="$PWD" SIMGE; SIMGE="$(al simgeDosyasi)"; [ -z "$SIMGE" ] || SIMGE="$KOKU/$SIMGE"; PM=npm; export NODE_BINARY; NODE_BINARY=$(command -v node || true)
   case "$CERCEVE" in
@@ -69,6 +84,13 @@ cevir() {
         [ ! -f app.json ] || node -e 'const f=require("fs"),a=JSON.parse(f.readFileSync("app.json"));const e=a.expo??a;e.ios={...e.ios,bundleIdentifier:e.ios?.bundleIdentifier||process.env.ZIPA_KIMLIK};f.writeFileSync("app.json",JSON.stringify(a,null,2))'
         npx expo prebuild --platform ios --no-install; fi
       xcodeproj_bul ios ;;
+    godot)
+      local AYAR X="$IS/godotxc"; godot_al; AYAR=$(python3 -I "$BURASI/topla.py" godot "$T" "$PWD"); mkdir -p "$X"
+      echo "== Oyunun dosyaları hazırlanıyor"; "$GODOT" --headless --import > "$IS/ithal.txt" 2>&1 || { tail -60 "$IS/ithal.txt"; dur "Godot projeyi açamadı"; }
+      echo "== Xcode projesi üretiliyor"; "$GODOT" --headless --export-release "$AYAR" "$X/Oyun.xcodeproj" > "$IS/cikar.txt" 2>&1 || true
+      grep -E 'ERROR|SCRIPT ERROR|Parse Error|WARNING' "$IS/cikar.txt" | sort | uniq -c | sort -rn | head -40 || true
+      [ -d "$X/Oyun.xcodeproj" ] || { tail -60 "$IS/cikar.txt"; dur "Godot, Xcode projesini üretemedi"; }
+      cd "$X"; PROJE=Oyun.xcodeproj; HEDEF=Oyun ;;
     react-native) paketler; xcodeproj_bul ios ;;
     web)
       paketler; web_derle; W=

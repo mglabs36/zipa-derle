@@ -31,6 +31,10 @@ xcodeproj_bul() {
   cd "$(dirname "$P")"; PROJE=$(basename "$P"); [ -n "$HEDEF" ] && [ "$HEDEF" != "$CERCEVE" ] || HEDEF="${PROJE%.xcodeproj}"
 }
 
+# Aracı indirir ve özgün özetiyle denetler: arac_al <ad> <adres> <özet> <256|512>
+ARAC="$IS/arac"
+arac_al() { mkdir -p "$ARAC"; curl -fsSL --retry 5 -o "$ARAC/$1" "$2"; echo "$3  $ARAC/$1" | shasum -a "$4" -c - >/dev/null || dur "$1 beklenenden farklı indi"; asama "$1 indirildi"; }
+
 flutter_al() {
   command -v flutter >/dev/null && return 0
   local M IST; M=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64); IST=$(python3 -I -c 'import json;print(json.load(open(".fvmrc")).get("flutter") or "")' 2>/dev/null || true)
@@ -43,9 +47,8 @@ if not l: sys.exit("HATA: Bu Mac için Flutter bulunamadı")
 r = next((x for x in l if x["version"].lstrip("v") == sys.argv[3]), max(l, key=lambda x: x["release_date"])); print(r["archive"], r["sha256"], r["version"])
 P
 )
-  echo "== Flutter $SURUM indiriliyor"; curl -fsSL --retry 5 -o "$IS/fl.zip" "https://storage.googleapis.com/flutter_infra_release/releases/$YOL"
-  echo "$OZET  $IS/fl.zip" | shasum -a 256 -c - >/dev/null || dur "Flutter dosyası beklenenden farklı"
-  mkdir -p "$IS/flsdk"; unzip -qo "$IS/fl.zip" -d "$IS/flsdk"; rm "$IS/fl.zip"; export PATH="$IS/flsdk/flutter/bin:$PATH"
+  local F; F="$(basename "$YOL")"; echo "== Flutter $SURUM"; arac_al "$F" "https://storage.googleapis.com/flutter_infra_release/releases/$YOL" "$OZET" 256
+  mkdir -p "$IS/flsdk"; unzip -qo "$ARAC/$F" -d "$IS/flsdk"; asama "Flutter açıldı"; export PATH="$IS/flsdk/flutter/bin:$PATH"
 }
 
 # Projenin istediği Godot sürümü ve onun iOS şablonları. İndirilenler Godot'un kendi özet listesiyle denetlenir.
@@ -57,10 +60,10 @@ godot_al() {
   [ -n "$SURUM" ] || SURUM=$(git ls-remote --tags https://github.com/godotengine/godot "$AILE-stable" "$AILE.*-stable" | sed 's#.*refs/tags/##' | grep -E '^[0-9.]+-stable$' | sort -V | tail -1); [ -n "$SURUM" ] || dur "Godot $AILE bulunamadı"
   U="https://github.com/godotengine/godot/releases/download/$SURUM"; M=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x86_64)
   curl -fsSL --retry 5 -o "$D/ozet" "$U/SHA512-SUMS.txt"; DOSYA=$(awk '{print $2}' "$D/ozet" | grep -E "^Godot_v${SURUM}_macos\.($M|universal)\.zip$" | head -1); [ -n "$DOSYA" ] || dur "Bu Mac için Godot $SURUM yok"
-  echo "== Godot $SURUM indiriliyor"
-  for F in "$DOSYA" "Godot_v${SURUM}_export_templates.tpz"; do curl -fsSL --retry 5 -o "$D/$F" "$U/$F"; (cd "$D" && awk -v f="$F" '$2==f' ozet | shasum -a 512 -c - >/dev/null) || dur "Godot dosyası beklenenden farklı"; done
-  unzip -qo "$D/$DOSYA" -d "$D"; GODOT=$(ls "$D"/*.app/Contents/MacOS/Godot | head -1)
-  local T="$HOME/Library/Application Support/Godot/export_templates/${SURUM/-/.}"; mkdir -p "$T"; unzip -qoj "$D/Godot_v${SURUM}_export_templates.tpz" templates/ios.zip templates/version.txt -d "$T"; rm -f "$D"/*.zip "$D"/*.tpz
+  local F S="Godot_v${SURUM}_export_templates.tpz"; echo "== Godot $SURUM"
+  for F in "$DOSYA" "$S"; do arac_al "$F" "$U/$F" "$(awk -v f="$F" '$2==f{print $1}' "$D/ozet")" 512; done
+  unzip -qo "$ARAC/$DOSYA" -d "$D"; GODOT=$(ls "$D"/*.app/Contents/MacOS/Godot | head -1)
+  local T="$HOME/Library/Application Support/Godot/export_templates/${SURUM/-/.}"; mkdir -p "$T"; unzip -qoj "$ARAC/$S" templates/ios.zip templates/version.txt -d "$T"
 }
 
 cevir() {
@@ -86,8 +89,8 @@ cevir() {
       xcodeproj_bul ios ;;
     godot)
       local AYAR X="$IS/godotxc"; godot_al; AYAR=$(python3 -I "$BURASI/topla.py" godot "$T" "$PWD"); mkdir -p "$X"
-      echo "== Oyunun dosyaları hazırlanıyor"; "$GODOT" --headless --import > "$IS/ithal.txt" 2>&1 || { tail -60 "$IS/ithal.txt"; dur "Godot projeyi açamadı"; }
-      echo "== Xcode projesi üretiliyor"; "$GODOT" --headless --export-release "$AYAR" "$X/Oyun.xcodeproj" > "$IS/cikar.txt" 2>&1 || true
+      asama "Oyunun dosyaları hazırlanıyor"; "$GODOT" --headless --import > "$IS/ithal.txt" 2>&1 || { tail -60 "$IS/ithal.txt"; dur "Godot projeyi açamadı"; }
+      asama "Xcode projesi üretiliyor"; "$GODOT" --headless --export-release "$AYAR" "$X/Oyun.xcodeproj" > "$IS/cikar.txt" 2>&1 || true
       grep -E 'ERROR|SCRIPT ERROR|Parse Error|WARNING' "$IS/cikar.txt" | sort | uniq -c | sort -rn | head -40 || true
       [ -d "$X/Oyun.xcodeproj" ] || { tail -60 "$IS/cikar.txt"; dur "Godot, Xcode projesini üretemedi"; }
       cd "$X"; PROJE=Oyun.xcodeproj; HEDEF=Oyun ;;

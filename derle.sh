@@ -14,6 +14,7 @@ export ZIPA_SURUM ZIPA_KIMLIK ZIPA_PROJE="$KOK"
 adim() { local F; F=$(find "$IS/kaynak" -maxdepth 4 -name "$1" -not -path '*/node_modules/*' | head -1); [ -n "$F" ] || return 0; echo "== $1"; (cd "$(dirname "$F")" && bash "./$1") || { echo "HATA: $1 yarıda kaldı"; exit 1; }; }
 XC=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true); [ -z "$XC" ] || export DEVELOPER_DIR="$XC/Contents/Developer"
 xcodebuild -version
+asama() { echo "== $1 [$((SECONDS / 60)) dk $((SECONDS % 60)) sn]"; }
 adim zipa-once.sh
 xg() { curl -fsSL --retry 5 -o "$IS/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
   echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $IS/xg.zip" | shasum -a 256 -c - || { echo "HATA: XcodeGen dosyası beklenenden farklı"; exit 1; }
@@ -31,8 +32,10 @@ SEMA=$(python3 -I "$BURASI/topla.py" sema "$IS/liste.json" "$HEDEF")
 EK=(); if [ "$(al guncelleme)" != kapali ]; then
   xcrun -sdk iphoneos clang -target arm64-apple-ios15.0 -fobjc-arc -fno-modules -Os -c "$BURASI/guncelleme.m" -o "$IS/guncelleme.o" && EK=("OTHER_LDFLAGS=\$(inherited) $IS/guncelleme.o -framework UIKit -framework Foundation")
 fi
+asama "Xcode derliyor"
 xcodebuild "${NE[@]}" -scheme "$SEMA" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$IS/dd" \
   -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO ${EK[@]+"${EK[@]}"} build
+asama "Paketleniyor"
 APP=$(ls -d "$IS/dd/Build/Products/Release-iphoneos/"*.app | grep -v -- '-Runner.app' | head -1)
 xcodebuild -project "$PROJE" -alltargets -configuration Release -sdk iphoneos -showBuildSettings -json > "$IS/ayar.json" 2>/dev/null || echo '[]' > "$IS/ayar.json"
 export APP; adim zipa-sonra.sh
@@ -44,4 +47,4 @@ find "$A" -depth \( -name '*.framework' -o -name '*.dylib' -o -name '*.appex' \)
 done
 Y="$IS/yetki/$(basename "$A").plist"; if [ -f "$Y" ]; then codesign -f -s - --entitlements "$Y" "$A"; else codesign -f -s - "$A"; fi
 codesign --verify --deep --strict "$A"
-(cd "$P" && zip -qr "$CIKTI/sonuc.zip" Payload izinler.json); ls -lh "$CIKTI/sonuc.zip"
+(cd "$P" && zip -qr "$CIKTI/sonuc.zip" Payload izinler.json); ls -lh "$CIKTI/sonuc.zip"; asama "Bitti"

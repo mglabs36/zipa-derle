@@ -20,6 +20,7 @@ const yukle = (ad, v) => istek(`https://uploads.github.com/repos/${E.GITHUB_REPO
 (async () => {
   if (is === 'kilitle') return fs.writeFileSync(a[1], kilitle(fs.readFileSync(a[0])));
   if (is === 'ac') return fs.writeFileSync(a[1], ac(fs.readFileSync(a[0])));
+  if (is === 'bildir') return durum(a[0]);
   if (is === 'haber') { // daha belirgin bir haber yazılmışsa üstüne yazılmaz
     const { body } = await (await istek(`${kok}/${no()}`)).json();
     return ['bekliyor', 'derleniyor'].includes(body) ? durum(a[0] === 'cancelled' ? 'iptal' : 'durdu') : undefined;

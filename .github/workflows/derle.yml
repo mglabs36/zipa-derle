@@ -19,6 +19,14 @@ jobs:
       - name: Projeyi al ve kilidini aç
         env: { GH_TOKEN: "${{ github.token }}", ZIPA_ANAHTAR: "${{ secrets.ZIPA_ANAHTAR }}" }
         run: node kasa.js al "$RUNNER_TEMP/proje.zip"
+      # Kod telefondan değil GitHub'dan geliyorsa kısa ömürlü adresi hemen kullanılır. Bu adıma anahtar girmez.
+      - name: Kodu depodan al
+        id: uzak
+        run: bash uzak.sh "$RUNNER_TEMP/proje.zip"
+      - name: Kod alınamadı
+        if: failure() && steps.uzak.conclusion == 'failure'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: node kasa.js bildir kod-yok
       - name: Mac'i bekle
         env: { GH_TOKEN: "${{ github.token }}" }
         run: node kasa.js bekle "acik-$GITHUB_RUN_ATTEMPT" mac

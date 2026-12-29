@@ -54,26 +54,80 @@ def kabuk(tarif, web):
         "info": {"path": "Info.plist", "properties": b}, "settings": {"base": a}}}}, ensure_ascii=False)
 
 
-def godot(tarif, klasor):
-    """Godot'un iOS dışa aktarma ayarını hazırlar, yoksa ekler. Yazdığı: ayarın adı."""
-    t = json.load(open(tarif)); y = Path(klasor) / "export_presets.cfg"; m = y.read_text("utf-8") if y.is_file() else ""
-    b = re.split(r"(?m)^(?=\[preset\.\d+(?:\.options)?\]\s*$)", m); no = next((re.match(r"\[preset\.(\d+)\]", x)[1] for x in b if re.match(r"\[preset\.\d+\]", x) and re.search(r'(?m)^platform="iOS"', x)), None)
+def ac_zip(zip_, klasor):
+    """Zip'i Linux'ta doğru adlarla açar: iOS adları UTF-8 yazar ama işaretini koymaz. Bağlar yalnızca klasörün içini gösterebilir."""
+    import os, stat, zipfile
+    kok = Path(klasor).resolve(); baglar = []
+    with zipfile.ZipFile(zip_) as z:
+        for i in z.infolist():
+            ad = i.filename
+            if not i.flag_bits & 0x800:
+                try: ad = ad.encode("cp437").decode("utf-8")
+                except UnicodeError: pass
+            h = kok / ad
+            if ".." in Path(ad).parts or not str(h).startswith(str(kok)): sys.exit("HATA: Zip'te geçersiz yol var")
+            mod = i.external_attr >> 16
+            if ad.endswith("/"): h.mkdir(parents=True, exist_ok=True); continue
+            h.parent.mkdir(parents=True, exist_ok=True)
+            if stat.S_ISLNK(mod): baglar.append((h, z.read(i).decode("utf-8", "replace"))); continue
+            with z.open(i) as g, open(h, "wb") as c:
+                while v := g.read(1 << 20): c.write(v)
+            if mod & 0o111: os.chmod(h, 0o755)
+    for h, y in baglar:
+        if not os.path.isabs(y) and os.path.normpath(h.parent / y).startswith(str(kok)) and not h.exists(): h.symlink_to(y)
+
+
+def kabuk_android(tarif, klasor):
+    """Düz web projesinin Android kabuğundaki AndroidManifest.xml"""
+    t = json.load(open(tarif)); a = t["apk"]; kod, yon = "", ""; web = Path(klasor) / "app/src/main/assets/web"
+    for p in web.rglob("*"):
+        if p.suffix in (".js", ".mjs", ".html") and p.is_file() and p.stat().st_size < 20 << 20: kod += p.read_text("utf-8", "ignore")
+        if p.suffix == ".webmanifest" or p.name == "manifest.json":
+            try: yon = yon or str(json.load(open(p)).get("orientation") or "")
+            except (ValueError, AttributeError): pass
+    izin = ["INTERNET"] + ["CAMERA", "RECORD_AUDIO", "MODIFY_AUDIO_SETTINGS"] * ("getUserMedia" in kod) + ["ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"] * ("geolocation" in kod) + ["VIBRATE"] * (".vibrate" in kod)
+    simge = "@mipmap/ic_launcher" if (Path(klasor) / "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png").is_file() else "@android:drawable/sym_def_app_icon"
+    y = "portrait" if yon.startswith("portrait") else "sensorLandscape" if yon.startswith("landscape") else "unspecified"
+    m = "".join(f'<uses-permission android:name="android.permission.{x}"/>' for x in izin) + ('<uses-feature android:name="android.hardware.camera" android:required="false"/>' if "CAMERA" in izin else "")
+    (Path(klasor) / "app/src/main/AndroidManifest.xml").write_text(f"""<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">{m}
+<application android:label="Uygulama" android:icon="{simge}" android:hardwareAccelerated="true" android:theme="@android:style/Theme.DeviceDefault.DayNight" android:allowBackup="true">
+<activity android:name=".AnaEkran" android:exported="true" android:launchMode="singleTask" android:screenOrientation="{y}" android:theme="@style/Kabuk" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
+<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>
+""", "utf-8")
+
+
+def godot_android(tarif, klasor):
+    """Godot'un Android ayarını hazırlar, yoksa ekler. Yazdığı: ayarın adı."""
+    a = json.load(open(tarif))["apk"]
+    return preset(klasor, "Android", {"gradle_build/use_gradle_build": "true", "gradle_build/export_format": "0", "package/unique_name": json.dumps(a["kimlik"]), "package/name": json.dumps(a["ad"], ensure_ascii=False),
+        "package/signed": "false", "version/code": str(a["kod"]), "version/name": json.dumps(a["surum"]), "architectures/arm64-v8a": "true", "architectures/armeabi-v7a": "true", "architectures/x86": "false", "architectures/x86_64": "false"}, {})
+
+
+def preset(klasor, ortam, kesin, bossa):
+    """export_presets.cfg içinde o ortamın ayarına değerleri yazar"""
+    y = Path(klasor) / "export_presets.cfg"; m = y.read_text("utf-8") if y.is_file() else ""
+    b = re.split(r"(?m)^(?=\[preset\.\d+(?:\.options)?\]\s*$)", m); no = next((re.match(r"\[preset\.(\d+)\]", x)[1] for x in b if re.match(r"\[preset\.\d+\]", x) and re.search(rf'(?m)^platform="{ortam}"', x)), None)
     if no is None:
         no = str(1 + max([int(x) for x in re.findall(r"(?m)^\[preset\.(\d+)\]", m)] or [-1]))
-        b += [f'\n[preset.{no}]\n\nname="iOS"\nplatform="iOS"\nrunnable=true\ndedicated_server=false\ncustom_features=""\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\nscript_export_mode=2\n\n', f"[preset.{no}.options]\n\n"]
+        b += [f'\n[preset.{no}]\n\nname="{ortam}"\nplatform="{ortam}"\nrunnable=true\ndedicated_server=false\ncustom_features=""\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\nexport_path=""\nscript_export_mode=2\n\n', f"[preset.{no}.options]\n\n"]
     ad = next(re.search(r'(?m)^name="(.*)"', x)[1] for x in b if x.lstrip().startswith(f"[preset.{no}]"))
-    kimlik = t.get("secilenKimlik") or t.get("kimlik") or "com.zipa.uygulama"; surum = t.get("secilenSurum") or t.get("surum") or "1.0"
     def koy(x, k, v, hep=True):
         eski = re.search(rf"(?m)^{re.escape(k)}=(.*)$", x)
-        if eski:
-            return x[:eski.start()] + f"{k}={v}" + x[eski.end():] if hep or eski[1] in ('""', "") else x
+        if eski: return x[:eski.start()] + f"{k}={v}" + x[eski.end():] if hep or eski[1] in ('""', "") else x
         return x.rstrip("\n") + f"\n{k}={v}\n\n"
     for i, x in enumerate(b):
         if x.lstrip().startswith(f"[preset.{no}.options]"):
-            for k, v in [("bundle_identifier", json.dumps(kimlik)), ("short_version", json.dumps(surum)), ("version", '"1"'), ("export_project_only", "true"), ("delete_old_export_files_unconditionally", "true")]:
-                x = koy(x, "application/" + k, v)
-            b[i] = koy(x, "application/app_store_team_id", '"0000000000"', False)
+            for k, v in kesin.items(): x = koy(x, k, v)
+            for k, v in bossa.items(): x = koy(x, k, v, False)
+            b[i] = x
     y.write_text("".join(b), "utf-8"); return ad
+
+
+def godot(tarif, klasor):
+    """Godot'un iOS dışa aktarma ayarını hazırlar, yoksa ekler. Yazdığı: ayarın adı."""
+    t = json.load(open(tarif)); kimlik = t.get("secilenKimlik") or t.get("kimlik") or "com.zipa.uygulama"; surum = t.get("secilenSurum") or t.get("surum") or "1.0"
+    return preset(klasor, "iOS", {"application/bundle_identifier": json.dumps(kimlik), "application/short_version": json.dumps(surum), "application/version": '"1"', "application/export_project_only": "true", "application/delete_old_export_files_unconditionally": "true"}, {"application/app_store_team_id": '"0000000000"'})
 
 
 def izin(tarif, ayarlar, app, cikti, yetki):
@@ -102,6 +156,6 @@ def izin(tarif, ayarlar, app, cikti, yetki):
 
 
 if __name__ == "__main__":
-    r = {"sema": sema, "yalin": yalin, "kabuk": kabuk, "godot": godot, "izin": izin}[sys.argv[1]](*sys.argv[2:])
+    r = {"sema": sema, "yalin": yalin, "kabuk": kabuk, "godot": godot, "ac": ac_zip, "kabuk-android": kabuk_android, "godot-android": godot_android, "izin": izin}[sys.argv[1]](*sys.argv[2:])
     if r:
         print(r)

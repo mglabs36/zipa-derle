@@ -71,7 +71,10 @@ const yukle = (ad, v) => istek(`https://uploads.github.com/repos/${E.GITHUB_REPO
 })().catch((e) => { console.log('::error::' + e.message); process.exitCode = 1; });
 // Uzun Xcode günlüğünden yalnızca işe yarayan satırlar
 function hatalar(g) {
-  const l = g.split('\n').map((x) => x.replace(/\x1b\[[0-9;]*m/g, '').replace(/\/Users\/runner\/\S*?\/is\/kaynak\//g, '')), s = [];
-  l.forEach((x, i) => { if (/(^|\s)(fatal )?error:|^HATA|Undefined symbols|^ld: /i.test(x) && !s.includes(x)) { s.push(x); if (/Undefined symbols/.test(x)) s.push(...l.slice(i + 1, i + 6)); } });
+  const l = g.split('\n').map((x) => x.replace(/\x1b\[[0-9;]*m/g, '').replace(/(file:\/\/)?\/(Users|home)\/runner\/\S*?\/is\/kaynak\//g, '')), s = [];
+  l.forEach((x, i) => { if (/(^|\s)(fatal )?error:|^HATA|Undefined symbols|^ld: /i.test(x) && !s.includes(x)) { s.push(x); if (/Undefined symbols/.test(x)) s.push(...l.slice(i + 1, i + 6)); }
+    // Gradle asıl nedeni bu başlığın altına yazar
+    else if (/^e: /.test(x) && !s.includes(x)) s.push(x);
+    else if (/What went wrong/.test(x)) s.push(...l.slice(i + 1, i + 9).filter((y) => y.trim() && !s.includes(y) && !/^\* Try/.test(y))); });
   return (s.length ? s.slice(0, 80) : l.filter((x) => x.trim()).slice(-40)).join('\n').slice(0, 20000);
 }

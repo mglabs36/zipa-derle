@@ -1,0 +1,57 @@
+// Projenin kendi Gradle dosyalarına dokunmadan Zipa'da seçilen adı, kimliği ve sürümü uygular, istenirse güncelleme parçasını ekler.
+// ~/.gradle/init.d içinden kendiliğinden okunur; Flutter, React Native, Capacitor ve Godot da Gradle kullandığı için hepsinde geçerlidir.
+import groovy.json.JsonSlurper
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.transform.stream.StreamResult
+
+abstract class ZipaManifest extends DefaultTask {
+    @InputFile abstract RegularFileProperty getGiren()
+    @OutputFile abstract RegularFileProperty getCikan()
+    @Input abstract MapProperty<String, String> getBilgi()
+    @TaskAction void yap() {
+        def A = 'http://schemas.android.com/apk/res/android', b = bilgi.get(), f = DocumentBuilderFactory.newInstance(); f.namespaceAware = true
+        def belge = f.newDocumentBuilder().parse(giren.get().asFile), kok = belge.documentElement, uyg = kok.getElementsByTagName('application').item(0)
+        def kacir = { String s -> s.startsWith('@') || s.startsWith('?') ? '\\' + s : s }
+        uyg.setAttributeNS(A, 'android:label', kacir(b.ad))
+        // Açılış ekranının kendi adı varsa simgenin altında o görünür
+        for (tur in ['activity', 'activity-alias']) { def l = kok.getElementsByTagName(tur); for (int i = 0; i < l.length; i++) { def k = l.item(i).getElementsByTagName('category'); for (int j = 0; j < k.length; j++) if (k.item(j).getAttributeNS(A, 'name') == 'android.intent.category.LAUNCHER') l.item(i).removeAttributeNS(A, 'label') } }
+        if (b.adres) {
+            def var_ = [] as Set, izin = kok.getElementsByTagName('uses-permission'); for (int i = 0; i < izin.length; i++) var_ << izin.item(i).getAttributeNS(A, 'name')
+            for (ad in ['android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES']) if (!(ad in var_)) { def e = belge.createElement('uses-permission'); e.setAttributeNS(A, 'android:name', ad); kok.insertBefore(e, uyg) }
+            def e = belge.createElement('provider'); [name: 'com.zipa.guncelleme.ZipaGuncelleme', authorities: b.kimlik + '.zipaguncelleme', exported: 'false'].each { k, v -> e.setAttributeNS(A, 'android:' + k, v) }; uyg.appendChild(e)
+            def m = belge.createElement('meta-data'); m.setAttributeNS(A, 'android:name', 'zipa.adres'); m.setAttributeNS(A, 'android:value', b.adres); uyg.appendChild(m)
+        }
+        TransformerFactory.newInstance().newTransformer().transform(new DOMSource(belge), new StreamResult(cikan.get().asFile))
+    }
+}
+
+def yol = System.getenv('ZIPA_TARIF')
+if (yol && new File(yol).file) {
+    def z = new JsonSlurper().parse(new File(yol)).apk
+    def ekKod = System.getenv('ZIPA_GUNCELLEME')
+    allprojects { p ->
+        p.plugins.withId('com.android.application') {
+            def ac = p.extensions.findByName('androidComponents')
+            if (ac == null) throw new GradleException('HATA: Projedeki Android Gradle Plugin çok eski. En az 7.0 olmalı.')
+            ac.finalizeDsl { ext ->
+                ext.defaultConfig.applicationId = z.kimlik
+                ext.defaultConfig.versionCode = z.kod as int
+                ext.defaultConfig.versionName = z.surum
+                ext.productFlavors.each { it.applicationId = null; it.applicationIdSuffix = null; it.versionCode = null; it.versionName = null; it.versionNameSuffix = null; it.signingConfig = ext.signingConfigs.getByName('debug') }
+                def r = ext.buildTypes.getByName('release')
+                r.applicationIdSuffix = null; r.versionNameSuffix = null; r.debuggable = false
+                // Asıl imza telefonda atılır. Buradaki geçici imza, projenin kendi anahtarı olmadığı için derlemenin durmasını önler ve sonra silinir.
+                r.signingConfig = ext.signingConfigs.getByName('debug')
+                ext.lint.abortOnError = false; ext.lint.checkReleaseBuilds = false
+                if (z.adres) ext.sourceSets.getByName('main').java.srcDir(ekKod)
+            }
+            ac.onVariants(ac.selector().withBuildType('release')) { v ->
+                def ad = v.name.capitalize(), t = p.tasks.register("zipaManifest$ad", ZipaManifest) { it.bilgi.set([ad: z.ad as String, kimlik: z.kimlik as String, adres: (z.adres ?: '') as String]) }
+                def tur = v.getClass().classLoader.loadClass('com.android.build.api.artifact.SingleArtifact$MERGED_MANIFEST').getField('INSTANCE').get(null)
+                v.artifacts.use(t).wiredWithFiles({ it.giren }, { it.cikan }).toTransform(tur)
+            }
+        }
+    }
+}

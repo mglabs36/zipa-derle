@@ -6,7 +6,7 @@ ditto -x -k "$1" "$IS" 2>/dev/null || unzip -qo "$1" -d "$IS"
 # iOS'un zip'i üst klasörle gelir
 [ -f "$IS/zipa.json" ] || { D=$(dirname "$(find "$IS" -maxdepth 2 -name zipa.json | head -1)"); mv "$D"/* "$IS"/; }
 T="$IS/zipa.json"; al() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$T" "$1"; }
-KOK="$IS/kaynak/$(al kok)"; TUR="$(al tur)"; HEDEF="$(al hedef)"; cd "$KOK"
+KOK="$IS/kaynak/$(al kok)"; TUR="$(al tur)"; HEDEF="$(al hedef)"; CERCEVE="$(al cerceve)"; cd "$KOK"
 find "$IS/kaynak" -name '*.sh' -exec chmod +x {} +
 ZIPA_SURUM="$(al secilenSurum)"; [ -n "$ZIPA_SURUM" ] || ZIPA_SURUM="$(al surum)"; ZIPA_KIMLIK="$(al secilenKimlik)"; [ -n "$ZIPA_KIMLIK" ] || ZIPA_KIMLIK="$(al kimlik)"
 export ZIPA_SURUM ZIPA_KIMLIK ZIPA_PROJE="$KOK"
@@ -18,11 +18,11 @@ adim zipa-once.sh
 xg() { curl -fsSL --retry 5 -o "$IS/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
   echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $IS/xg.zip" | shasum -a 256 -c - || { echo "HATA: XcodeGen dosyası beklenenden farklı"; exit 1; }
   unzip -qo "$IS/xg.zip" -d "$IS/xg"; "$IS/xg/xcodegen/bin/xcodegen" generate "$@"; }
-case "$TUR" in
+if [ -n "$CERCEVE" ]; then . "$BURASI/turler.sh"; cevir; else case "$TUR" in
   XcodeGen) xg --spec "$(ls project.yml project.yaml 2>/dev/null | head -1)"; PROJE=$(ls -dt *.xcodeproj | head -1) ;;
   Xcode) PROJE=$(ls -d *.xcodeproj | grep -v '^Pods' | head -1) ;;
   *) python3 -I "$BURASI/topla.py" yalin "$T" > project.yml; xg; PROJE=$(ls -dt *.xcodeproj | head -1) ;;
-esac
+esac; fi
 NE=(-project "$PROJE")
 if [ -f Podfile ]; then pod install; W=$(ls -d *.xcworkspace | head -1); [ -z "$W" ] || NE=(-workspace "$W"); fi
 xcodebuild "${NE[@]}" -list -json > "$IS/liste.json"
@@ -33,7 +33,7 @@ EK=(); if [ "$(al guncelleme)" != kapali ]; then
 fi
 xcodebuild "${NE[@]}" -scheme "$SEMA" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$IS/dd" \
   -skipMacroValidation -skipPackagePluginValidation CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO ${EK[@]+"${EK[@]}"} build
-APP=$(ls -d "$IS/dd/Build/Products/Release-iphoneos/"*.app | grep -v 'Runner.app' | head -1)
+APP=$(ls -d "$IS/dd/Build/Products/Release-iphoneos/"*.app | grep -v -- '-Runner.app' | head -1)
 xcodebuild -project "$PROJE" -alltargets -configuration Release -sdk iphoneos -showBuildSettings -json > "$IS/ayar.json" 2>/dev/null || echo '[]' > "$IS/ayar.json"
 export APP; adim zipa-sonra.sh
 P="$CIKTI/paket"; mkdir -p "$P/Payload"; cp -RL "$APP" "$P/Payload/"; A="$P/Payload/$(basename "$APP")"

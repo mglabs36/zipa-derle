@@ -1,0 +1,83 @@
+# derle.sh içinden okunur: Flutter, React Native, Expo, Capacitor ve web projelerini Xcode projesine çevirir.
+# Bitince çalışma klasörü .xcodeproj'un yanıdır; PROJE ve HEDEF ayarlanmıştır.
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 CI=1 EXPO_NO_TELEMETRY=1 EXPO_NO_GIT_STATUS=1 NEXT_TELEMETRY_DISABLED=1 FLUTTER_SUPPRESS_ANALYTICS=true COCOAPODS_DISABLE_STATS=1 npm_config_audit=false npm_config_fund=false COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+dur() { echo "HATA: $1"; exit 1; }
+var_mi() { node -e 'const p=JSON.parse(require("fs").readFileSync("package.json"));const y=process.argv[1].split(".");process.exit((y[0]=="scripts"?p.scripts?.[y[1]]:{...p.dependencies,...p.devDependencies}[process.argv[1]])?0:1)' "$1" 2>/dev/null; }
+
+# Kilit dosyası hangi araca aitse paketleri o kurar. Tek depoda birden çok proje varsa kilit üst klasörde olabilir.
+paketler() {
+  [ -f package.json ] || return 0
+  local K="$PWD"; while [ "$K" != "$IS/kaynak" ] && [ "$K" != / ] && ! ls "$K"/{package-lock.json,yarn.lock,pnpm-lock.yaml,bun.lock,bun.lockb} >/dev/null 2>&1; do K=$(dirname "$K"); done
+  [ "$K" != / ] || K="$PWD"; ls "$K"/{package-lock.json,yarn.lock,pnpm-lock.yaml,bun.lock,bun.lockb} >/dev/null 2>&1 || K="$PWD"
+  echo "== Paketler kuruluyor"
+  if [ -f "$K/pnpm-lock.yaml" ]; then command -v pnpm >/dev/null || npm i -g pnpm; (cd "$K" && { pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile; }); PM=pnpm
+  elif [ -f "$K/yarn.lock" ]; then
+    if grep -q '"packageManager"' "$K/package.json" 2>/dev/null; then npm i -g --force corepack; corepack enable; else command -v yarn >/dev/null || npm i -g yarn; fi
+    (cd "$K" && { YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install; }); PM=yarn
+  elif [ -f "$K/bun.lock" ] || [ -f "$K/bun.lockb" ]; then command -v bun >/dev/null || npm i -g bun; (cd "$K" && bun install); PM="bun run"
+  else (cd "$K" && { { [ -f package-lock.json ] && npm ci; } || npm install || npm install --legacy-peer-deps; }); PM=npm; fi
+}
+web_derle() { var_mi scripts.build || return 0; echo "== Web kısmı derleniyor"; case "${PM:-npm}" in npm) CI=false npm run build ;; pnpm) CI=false pnpm run build ;; yarn) CI=false yarn build ;; *) CI=false bun run build ;; esac; }
+
+# Uygulama simgesini hazır gelen simge kümesine koyar
+simge_koy() {
+  local S="$1" H="$2"; [ -n "$S" ] && [ -f "$S" ] || return 0; mkdir -p "$H"
+  sips -s format png -z 1024 1024 "$S" --out "$H/zipa-simge.png" >/dev/null || return 0
+  printf '{"images":[{"filename":"zipa-simge.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"zipa","version":1}}' > "$H/Contents.json"
+}
+xcodeproj_bul() {
+  local P; P=$(find "$1" -maxdepth 3 -name '*.xcodeproj' -not -name 'Pods.xcodeproj' -not -path '*/Pods/*' -not -path '*/node_modules/*' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+  [ -n "$P" ] || dur "iOS projesi oluşturulamadı"
+  cd "$(dirname "$P")"; PROJE=$(basename "$P"); [ -n "$HEDEF" ] && [ "$HEDEF" != "$CERCEVE" ] || HEDEF="${PROJE%.xcodeproj}"
+}
+
+flutter_al() {
+  command -v flutter >/dev/null && return 0
+  local M IST; M=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64); IST=$(python3 -I -c 'import json;print(json.load(open(".fvmrc")).get("flutter") or "")' 2>/dev/null || true)
+  curl -fsSL --retry 5 -o "$IS/fl.json" https://storage.googleapis.com/flutter_infra_release/releases/releases_macos.json
+  # İstenen sürüm yoksa bu işlemciyi destekleyen en yeni kararlı sürüm
+  read -r YOL OZET SURUM < <(python3 -I - "$IS/fl.json" "$M" "$IST" <<'P'
+import json, sys
+l = [r for r in json.load(open(sys.argv[1]))["releases"] if r["channel"] == "stable" and r.get("dart_sdk_arch", "x64") == sys.argv[2]]
+if not l: sys.exit("HATA: Bu Mac için Flutter bulunamadı")
+r = next((x for x in l if x["version"].lstrip("v") == sys.argv[3]), max(l, key=lambda x: x["release_date"])); print(r["archive"], r["sha256"], r["version"])
+P
+)
+  echo "== Flutter $SURUM indiriliyor"; curl -fsSL --retry 5 -o "$IS/fl.zip" "https://storage.googleapis.com/flutter_infra_release/releases/$YOL"
+  echo "$OZET  $IS/fl.zip" | shasum -a 256 -c - >/dev/null || dur "Flutter dosyası beklenenden farklı"
+  mkdir -p "$IS/flsdk"; unzip -qo "$IS/fl.zip" -d "$IS/flsdk"; rm "$IS/fl.zip"; export PATH="$IS/flsdk/flutter/bin:$PATH"
+}
+
+cevir() {
+  local KOKU="$PWD" SIMGE; SIMGE="$(al simgeDosyasi)"; [ -z "$SIMGE" ] || SIMGE="$KOKU/$SIMGE"; PM=npm; export NODE_BINARY; NODE_BINARY=$(command -v node || true)
+  case "$CERCEVE" in
+    flutter)
+      flutter_al
+      if [ ! -d ios ]; then AD=$(sed -n 's/^name: *\([a-z0-9_]*\).*/\1/p' pubspec.yaml | head -1); flutter create --platforms=ios --project-name "${AD:-uygulama}" .; simge_koy "$SIMGE" ios/Runner/Assets.xcassets/AppIcon.appiconset; fi
+      # Derleme Xcode'da yapılır, burada yalnızca ayarlar üretilir
+      flutter pub get; flutter build ios --release --no-codesign --config-only; xcodeproj_bul ios ;;
+    capacitor)
+      paketler; [ -f package.json ] || npm init -y >/dev/null
+      B=$(node -p 'try{require(process.cwd()+"/node_modules/@capacitor/core/package.json").version}catch{""}'); EK=(); for X in core cli ios; do [ -d "node_modules/@capacitor/$X" ] || EK+=("@capacitor/$X${B:+@^$B}"); done; [ -z "${EK[*]-}" ] || npm install --no-save --legacy-peer-deps "${EK[@]}"
+      web_derle
+      W=$(npx cap config --json 2>/dev/null | python3 -I -c 'import json,sys;print(json.load(sys.stdin)["app"]["webDir"])' 2>/dev/null || echo www); [ -f "$W/index.html" ] || dur "Web klasöründe ($W) index.html yok"
+      if [ ! -d ios ]; then npx cap add ios; simge_koy "$SIMGE" ios/App/App/Assets.xcassets/AppIcon.appiconset; fi
+      npx cap sync ios; xcodeproj_bul ios ;;
+    expo)
+      paketler
+      if [ ! -d ios ]; then
+        [ ! -f app.json ] || node -e 'const f=require("fs"),a=JSON.parse(f.readFileSync("app.json"));const e=a.expo??a;e.ios={...e.ios,bundleIdentifier:e.ios?.bundleIdentifier||process.env.ZIPA_KIMLIK};f.writeFileSync("app.json",JSON.stringify(a,null,2))'
+        npx expo prebuild --platform ios --no-install; fi
+      xcodeproj_bul ios ;;
+    react-native) paketler; xcodeproj_bul ios ;;
+    web)
+      paketler; web_derle; W=
+      if var_mi scripts.build; then for X in dist build out www .output/public public; do [ -f "$X/index.html" ] && { W="$X"; break; }; done; [ -n "$W" ] || W=$(find dist build -maxdepth 3 -name index.html 2>/dev/null | head -1 | xargs -I{} dirname {} || true); fi
+      [ -n "$W" ] || { [ -f index.html ] && W=. ; } || dur "Derlenen web klasöründe index.html bulunamadı"
+      echo "== Web klasörü: $W"; K="$IS/kabuk"; mkdir -p "$K/web"
+      (cd "$W" && tar -cf - --exclude './node_modules' --exclude './.git' --exclude './.github' --exclude './zipa-once.sh' --exclude './zipa-sonra.sh' .) | tar -xf - -C "$K/web"
+      cp "$BURASI/kabuk/Uygulama.swift" "$K/"; mkdir -p "$K/Assets.xcassets"; echo '{"info":{"author":"zipa","version":1}}' > "$K/Assets.xcassets/Contents.json"; simge_koy "$SIMGE" "$K/Assets.xcassets/AppIcon.appiconset"
+      python3 -I "$BURASI/topla.py" kabuk "$T" "$K/web" > "$K/project.yml"; cd "$K"; xg; HEDEF=Uygulama; xcodeproj_bul . ;;
+    *) dur "Bilinmeyen proje türü: $CERCEVE" ;;
+  esac
+}

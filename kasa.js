@@ -16,14 +16,22 @@ async function istek(u, o = {}) {
 }
 const no = () => { if (!/^\d+$/.test(E.IS || '')) throw new Error('İş numarası yok'); return E.IS; };
 const durum = (body) => istek(`${kok}/${no()}`, { method: 'PATCH', body: JSON.stringify({ body, draft: true }) });
+// Zipa'da iptal edilince taslak sürüm silinir. Bir anlık yanıta güvenilmez, iki kez bakılır.
+const yokMu = () => istek(`${kok}/${no()}`).then(() => false, (e) => e.message === 'GitHub 404');
+const iptalMi = async () => (await yokMu()) && (await new Promise((s) => setTimeout(s, 6000)), yokMu());
+const calisma = `https://api.github.com/repos/${E.GITHUB_REPOSITORY}/actions/runs/${E.GITHUB_RUN_ID}`;
+const isBitti = async (ad) => (await (await istek(`${calisma}/attempts/${E.GITHUB_RUN_ATTEMPT}/jobs`)).json()).jobs.some((x) => x.name === ad && x.status === 'completed');
+const durdur = () => istek(`${calisma}/cancel`, { method: 'POST' });
 const yukle = (ad, v) => istek(`https://uploads.github.com/repos/${E.GITHUB_REPOSITORY}/releases/${no()}/assets?name=${ad}`, { method: 'POST', body: v, headers: { 'Content-Type': 'application/octet-stream' } });
 (async () => {
   if (is === 'kilitle') return fs.writeFileSync(a[1], kilitle(fs.readFileSync(a[0])));
   if (is === 'ac') return fs.writeFileSync(a[1], ac(fs.readFileSync(a[0])));
   if (is === 'bildir') return durum(a[0]);
   if (is === 'haber') { // daha belirgin bir haber yazılmışsa üstüne yazılmaz
+    if (await yokMu()) return; // Zipa'da iptal edildi
     const { body } = await (await istek(`${kok}/${no()}`)).json();
-    return ['bekliyor', 'derleniyor'].includes(body) ? durum(a[0] === 'cancelled' ? 'iptal' : 'durdu') : undefined;
+    // Derlenirken kesildiyse sıra bulunamamış değil, süre dolmuş ya da makine kopmuştur
+    return body === 'bekliyor' ? durum(a[0] === 'cancelled' ? 'iptal' : 'durdu') : body === 'derleniyor' ? durum('durdu') : undefined;
   }
   if (is === 'al') {
     if (!anahtar()) { await durum('anahtar-yok'); throw new Error('ZIPA_ANAHTAR eklenmemiş ya da eksik'); }
@@ -33,12 +41,19 @@ const yukle = (ad, v) => istek(`https://uploads.github.com/repos/${E.GITHUB_REPO
     return;
   }
   if (is === 'bekle') { // öteki işin bıraktığı dosya görünene ya da o iş bitene kadar
-    const calisma = `https://api.github.com/repos/${E.GITHUB_REPOSITORY}/actions/runs/${E.GITHUB_RUN_ID}`;
     for (let i = 0; ; i++) {
-      const bitti = i % 6 === 5 && (await (await istek(`${calisma}/attempts/${E.GITHUB_RUN_ATTEMPT}/jobs`)).json()).jobs.some((x) => x.name === a[1] && x.status === 'completed');
+      if (a[1] === 'mac' && i % 4 === 3 && await iptalMi()) { await durdur(); throw new Error('Zipa\'da iptal edildi'); }
+      const bitti = i % 6 === 5 && await isBitti(a[1]);
       if ((await (await istek(`${calisma}/artifacts?name=${a[0]}`)).json()).artifacts.length) return;
       if (bitti) throw new Error(`${a[1]} işi dosyayı bırakmadan bitti`);
       await new Promise((s) => setTimeout(s, i < 24 ? 5000 : 15000));
+    }
+  }
+  if (is === 'nobet') { // derleme bitene kadar: Zipa'da iptal edilirse çalıştırmanın tamamı durur
+    for (;;) {
+      await new Promise((s) => setTimeout(s, 15000));
+      if (await isBitti('mac')) return;
+      if (await iptalMi()) { console.log('::notice::Zipa\'da iptal edildi, derleme durduruldu'); return durdur(); }
     }
   }
   if (is === 'uret') {

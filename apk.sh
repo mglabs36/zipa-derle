@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # apk.sh <proje.zip> <çıktı klasörü>: projeyi Linux'ta APK olarak derler. Çıktı: sonuc.zip (uygulama.apk + apk.json). Asıl imza telefonda atılır.
 set -euo pipefail
+# Bellek biterse GitHub'ın kendi programı değil derleme durur; yoksa makine kopar ve hata ancak 45 dakika sonra anlaşılır
+echo 900 > /proc/self/oom_score_adj 2>/dev/null || true
 BURASI="$(cd "$(dirname "$0")" && pwd)"; mkdir -p "$2"; CIKTI="$(cd "$2" && pwd)"; IS="$CIKTI/is"; mkdir -p "$IS/ham"
 python3 -I "$BURASI/topla.py" ac "$1" "$IS/ham"; D=$(dirname "$(find "$IS/ham" -maxdepth 2 -name zipa.json | head -1)"); mv "$D/kaynak" "$D/zipa.json" "$IS/"; rm -rf "$IS/ham"
 T="$IS/zipa.json"; al() { python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d.get(sys.argv[2]) or "")' "$T" "$1"; }; apk() { python3 -I -c 'import json,sys;print(json.load(open(sys.argv[1]))["apk"].get(sys.argv[2]) or "")' "$T" "$1"; }
@@ -9,7 +11,7 @@ CERCEVE="$(al cerceve)"; YER="$(al kok)"; [ -z "$(al apkKok)" ] || { CERCEVE=and
 find "$IS/kaynak" \( -name '*.sh' -o -name gradlew \) -not -path '*/node_modules/*' -exec chmod +x {} +
 ZIPA_SURUM="$(apk surum)" ZIPA_KIMLIK="$(apk kimlik)" ZIPA_PROJE="$KOK" ZIPA_TARIF="$T" ZIPA_GUNCELLEME="$BURASI/android/guncelleme"; export ZIPA_SURUM ZIPA_KIMLIK ZIPA_PROJE ZIPA_TARIF ZIPA_GUNCELLEME
 mkdir -p ~/.gradle/init.d; cp "$BURASI/android/zipa.gradle" ~/.gradle/init.d/
-printf 'org.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8\norg.gradle.daemon=true\norg.gradle.parallel=true\norg.gradle.configuration-cache=false\norg.gradle.console=plain\n' >> ~/.gradle/gradle.properties
+printf 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8\nkotlin.daemon.jvmargs=-Xmx2g\norg.gradle.workers.max=4\norg.gradle.daemon=true\norg.gradle.parallel=true\norg.gradle.configuration-cache=false\norg.gradle.console=plain\n' >> ~/.gradle/gradle.properties
 export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"; export ANDROID_SDK_ROOT="$ANDROID_HOME"
 jdk() { local V="JAVA_HOME_$1_X64"; [ -n "${!V:-}" ] || return 1; export JAVA_HOME="${!V}" PATH="${!V}/bin:$PATH"; echo "== Java $1"; }
 adim() { local F; F=$(find "$IS/kaynak" -maxdepth 4 -name "$1" -not -path '*/node_modules/*' | head -1); [ -n "$F" ] || return 0; echo "== $1"; (cd "$(dirname "$F")" && bash "./$1") || { echo "HATA: $1 yarıda kaldı"; exit 1; }; }
